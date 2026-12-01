@@ -1,11 +1,11 @@
+import json
 import os
 import re
-import json
 import sys
-from typing import List, Dict, Any, Optional, Set, Tuple
-from dataclasses import dataclass, asdict, field
-from pathlib import Path
 from collections import defaultdict
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
 
 
 @dataclass
@@ -17,9 +17,9 @@ class Component:
     file: str
     line: int
     description: str
-    metadata: Dict[str, Any]
+    metadata: dict[str, Any]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -31,7 +31,7 @@ class Connection:
     confidence: float
     evidence: str
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
@@ -131,15 +131,15 @@ TECH_PATTERNS = {
 class ProjectScanner:
     def __init__(self, root: str):
         self.root = Path(root).resolve()
-        self.components: List[Component] = []
-        self.connections: List[Connection] = []
-        self._seen_components: Set[Tuple] = set()
-        self._id_map: Dict[str, str] = {}
-        self._file_index: Dict[str, Component] = {}
-        self._import_graph: Dict[str, Set[str]] = defaultdict(set)
-        self._string_refs: Dict[str, List[Tuple[str, str, int]]] = defaultdict(list)
+        self.components: list[Component] = []
+        self.connections: list[Connection] = []
+        self._seen_components: set[tuple] = set()
+        self._id_map: dict[str, str] = {}
+        self._file_index: dict[str, Component] = {}
+        self._import_graph: dict[str, set[str]] = defaultdict(set)
+        self._string_refs: dict[str, list[tuple[str, str, int]]] = defaultdict(list)
 
-    def _add_component(self, comp: Component) -> Optional[Component]:
+    def _add_component(self, comp: Component) -> Component | None:
         key = (comp.type, comp.technology, comp.name, comp.file)
         if key in self._seen_components:
             return None
@@ -170,7 +170,7 @@ class ProjectScanner:
     def _safe_name(self, name: str) -> str:
         return re.sub(r'[^a-zA-Z0-9_\-]', '_', name).strip('_') or 'unnamed'
 
-    def _classify_file(self, path: Path) -> Optional[str]:
+    def _classify_file(self, path: Path) -> str | None:
         name = path.name.lower()
         ext = path.suffix.lower()
         
@@ -201,7 +201,7 @@ class ProjectScanner:
             return parts[-2] + '/' + path.stem
         return path.stem
 
-    def scan(self) -> Dict[str, Any]:
+    def scan(self) -> dict[str, Any]:
         if not self.root.exists() or not self.root.is_dir():
             return {"error": f"Invalid project path: {self.root}"}
 
@@ -229,7 +229,7 @@ class ProjectScanner:
             "connections": [c.to_dict() for c in self.connections],
         }
 
-    def _walk_files(self) -> List[Path]:
+    def _walk_files(self) -> list[Path]:
         files = []
         for dirpath, dirnames, filenames in os.walk(self.root):
             dirnames[:] = [d for d in dirnames if d not in IGNORED_DIRS]
@@ -239,13 +239,13 @@ class ProjectScanner:
                     files.append(p)
         return files
 
-    def _read_file(self, path: Path) -> Optional[str]:
+    def _read_file(self, path: Path) -> str | None:
         try:
             return path.read_text(encoding='utf-8', errors='ignore')
         except Exception:
             return None
 
-    def _first_pass(self, files: List[Path]):
+    def _first_pass(self, files: list[Path]):
         for path in files:
             text = self._read_file(path)
             if not text:
@@ -452,9 +452,7 @@ class ProjectScanner:
         tech = self._detect_source_tech(text, ext)
         ctype = 'module'
         
-        if tech in {'FastAPI', 'Flask', 'Django', 'Express', 'Koa', 'Fastify', 'NestJS', 'Spring', 'Gin', 'Echo'}:
-            ctype = 'api'
-        elif tech in {'GraphQL', 'gRPC'}:
+        if tech in {'FastAPI', 'Flask', 'Django', 'Express', 'Koa', 'Fastify', 'NestJS', 'Spring', 'Gin', 'Echo'} or tech in {'GraphQL', 'gRPC'}:
             ctype = 'api'
 
         comp = Component(
@@ -624,7 +622,7 @@ class ProjectScanner:
         )
         self._add_component(comp)
 
-    def _detect_tech_from_text(self, text: str) -> List[Tuple[str, str, str]]:
+    def _detect_tech_from_text(self, text: str) -> list[tuple[str, str, str]]:
         found = []
         text_lower = text.lower()
         for tech, (pattern, ctype, label) in TECH_PATTERNS.items():
@@ -632,7 +630,7 @@ class ProjectScanner:
                 found.append((tech, ctype, label))
         return found
 
-    def _trace_imports(self, files: List[Path]):
+    def _trace_imports(self, files: list[Path]):
         import_patterns = {
             '.py': r'(?:from\s+([^\s]+)\s+import|import\s+([^\s]+))',
             '.js': r'(?:import\s+.*?from\s+[\'"]([^\'"]+)[\'"]|require\([\'"]([^\'"]+)[\'"]\))',
@@ -681,7 +679,7 @@ class ProjectScanner:
                     self._import_graph[source_id].add(imp)
                     self._string_refs[imp].append((rel, 'import', i))
 
-    def _trace_strings(self, files: List[Path]):
+    def _trace_strings(self, files: list[Path]):
         url_pattern = re.compile(r'https?://[^\s"\'`)\]]+|wss?://[^\s"\'`)\]]+|grpc?://[^\s"\'`)\]]+')
         conn_pattern = re.compile(
             r'(?:postgresql|mysql|mongodb|redis|amqp|kafka|rabbitmq|mssql|oracle|sqlite)://[^\s"\'`)\]]+',
@@ -710,7 +708,7 @@ class ProjectScanner:
                     host = m.group(0)
                     self._string_refs[host].append((rel, 'host', i))
 
-    def _trace_external_urls(self, files: List[Path]):
+    def _trace_external_urls(self, files: list[Path]):
         url_pattern = re.compile(r'https?://([^/\s"\'`)\]]+)(?:/[^\s"\'`)\]]*)?')
         for path in files:
             text = self._read_file(path)
@@ -740,7 +738,7 @@ class ProjectScanner:
                     if added:
                         self._connect(comp.id, added.id, 'calls', 0.85, f"URL in {rel}:{i}")
 
-    def _trace_config_refs(self, files: List[Path]):
+    def _trace_config_refs(self, files: list[Path]):
         env_vars = set()
         docker_services = {}
         current_service = None
@@ -829,7 +827,7 @@ class ProjectScanner:
                                     f"env var {var} used in {rel}:{i}"
                                 )
 
-    def _trace_html_refs(self, files: List[Path]):
+    def _trace_html_refs(self, files: list[Path]):
         html_patterns = {
             '.html': r'(?:src|href)\s*=\s*["\']([^"\']+)["\']',
             '.htm': r'(?:src|href)\s*=\s*["\']([^"\']+)["\']',
@@ -939,7 +937,7 @@ class ProjectScanner:
                             break
 
     def _infer_type_connections(self):
-        by_type: Dict[str, List[str]] = {}
+        by_type: dict[str, list[str]] = {}
         for c in self.components:
             by_type.setdefault(c.type, []).append(c.id)
 
@@ -951,25 +949,25 @@ class ProjectScanner:
                         continue
                     target_name = target.name.split('/')[-1].lower()
                     if test_name == target_name or test_name in target_name or target_name in test_name:
-                        self._connect(c.id, target.id, 'tests', 0.7, f"test/module name similarity")
+                        self._connect(c.id, target.id, 'tests', 0.7, "test/module name similarity")
 
         for c in self.components:
             if c.type == 'config' and c.technology in {'env', 'yaml', 'json'}:
                 for target in self.components:
                     if target.type == 'service':
-                        self._connect(c.id, target.id, 'configures', 0.5, f"config/service type inference")
+                        self._connect(c.id, target.id, 'configures', 0.5, "config/service type inference")
                     if target.type == 'module' and c.technology == 'env':
-                        self._connect(c.id, target.id, 'configures', 0.4, f"env/module inference")
+                        self._connect(c.id, target.id, 'configures', 0.4, "env/module inference")
 
         for c in self.components:
             if c.type == 'build' and c.technology == 'docker':
                 for target in self.components:
                     if target.type == 'service' and target.technology == 'docker':
-                        self._connect(c.id, target.id, 'builds', 0.6, f"docker build/service relationship")
+                        self._connect(c.id, target.id, 'builds', 0.6, "docker build/service relationship")
 
-    def _trace_function_calls(self, files: List[Path]):
+    def _trace_function_calls(self, files: list[Path]):
         call_pattern = re.compile(r'([a-zA-Z_][a-zA-Z0-9_\.]*)\s*\(')
-        module_funcs: Dict[str, Dict[str, str]] = {}
+        module_funcs: dict[str, dict[str, str]] = {}
         for path in files:
             text = self._read_file(path)
             if not text:
@@ -995,8 +993,8 @@ class ProjectScanner:
                 if target_id:
                     self._connect(source_id.id, target_id.id, 'calls', 0.7, f"function call: {func_name}")
 
-    def _trace_shared_references(self, files: List[Path]):
-        refs: Dict[str, List[str]] = {}
+    def _trace_shared_references(self, files: list[Path]):
+        refs: dict[str, list[str]] = {}
         for path in files:
             text = self._read_file(path)
             if not text:
@@ -1016,7 +1014,7 @@ class ProjectScanner:
                     if a and b:
                         self._connect(a.id, b.id, 'references', 0.6, f"shared ref: {ref}")
 
-    def _trace_css_imports(self, files: List[Path]):
+    def _trace_css_imports(self, files: list[Path]):
         for path in files:
             text = self._read_file(path)
             if not text:
@@ -1038,7 +1036,7 @@ class ProjectScanner:
                         self._connect(comp.id, target.id, 'references', 0.8, f"CSS url: {ref}")
                         break
 
-    def _trace_templates(self, files: List[Path]):
+    def _trace_templates(self, files: list[Path]):
         for path in files:
             text = self._read_file(path)
             if not text:
@@ -1060,7 +1058,7 @@ class ProjectScanner:
                         self._connect(comp.id, target.id, 'includes', 0.9, f"template include: {ref}")
                         break
 
-    def _trace_queries(self, files: List[Path]):
+    def _trace_queries(self, files: list[Path]):
         table_pattern = re.compile(r'(?:from|join|into|update|delete from|truncate table)\s+([a-zA-Z_][a-zA-Z0-9_]*)', re.IGNORECASE)
         for path in files:
             text = self._read_file(path)
@@ -1077,11 +1075,11 @@ class ProjectScanner:
                         self._connect(comp.id, target.id, 'queries', 0.8, f"SQL table ref: {table}")
                         break
 
-    def _trace_queue_usage(self, files: List[Path]):
+    def _trace_queue_usage(self, files: list[Path]):
         producer_pattern = re.compile(r'(?:publish|send|produce|emit|dispatch|enqueue|schedule)\s*\(\s*["\']([^"\']+)["\']', re.IGNORECASE)
         consumer_pattern = re.compile(r'(?:subscribe|consume|listen|on|addListener|on_message|task|job)\s*\(\s*["\']([^"\']+)["\']', re.IGNORECASE)
-        producers: Dict[str, List[str]] = defaultdict(list)
-        consumers: Dict[str, List[str]] = defaultdict(list)
+        producers: dict[str, list[str]] = defaultdict(list)
+        consumers: dict[str, list[str]] = defaultdict(list)
         for path in files:
             text = self._read_file(path)
             if not text:
@@ -1100,11 +1098,11 @@ class ProjectScanner:
                 for cid in c_ids:
                     self._connect(pid, cid, 'publishes', 0.7, f"queue topic: {topic}")
 
-    def _trace_event_emitters(self, files: List[Path]):
+    def _trace_event_emitters(self, files: list[Path]):
         emit_pattern = re.compile(r'\.emit\s*\(\s*["\']([^"\']+)["\']', re.IGNORECASE)
         on_pattern = re.compile(r'\.on\s*\(\s*["\']([^"\']+)["\']', re.IGNORECASE)
-        emitters: Dict[str, List[str]] = defaultdict(list)
-        listeners: Dict[str, List[str]] = defaultdict(list)
+        emitters: dict[str, list[str]] = defaultdict(list)
+        listeners: dict[str, list[str]] = defaultdict(list)
         for path in files:
             text = self._read_file(path)
             if not text:
@@ -1123,12 +1121,12 @@ class ProjectScanner:
                 for lid in l_ids:
                     self._connect(eid, lid, 'emits', 0.7, f"event: {event}")
 
-    def _get_component_id(self, rel_path: str) -> Optional[str]:
+    def _get_component_id(self, rel_path: str) -> str | None:
         comp = self._file_index.get(rel_path)
         return comp.id if comp else None
 
 
-def scan_project(root: str) -> Dict[str, Any]:
+def scan_project(root: str) -> dict[str, Any]:
     scanner = ProjectScanner(root)
     return scanner.scan()
 
